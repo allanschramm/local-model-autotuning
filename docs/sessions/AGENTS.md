@@ -18,6 +18,7 @@ Repository developers; parent docs/AGENTS.md.
 - Preserve measurement versus estimate and configured context versus occupancy. File/source links resolve.
 
 ## Child DOX Index
+- [2026-12-04-qwen4-runtime-validation](2026-12-04-qwen4-runtime-validation.md) — Qwen4 Q4_K_XL validation at 100K and the sequential TPS ladder.
 - [2026-11-25-inkling-runtime-comparison](2026-11-25-inkling-runtime-comparison.md) — Strata decoding smoke and experimental CUDA runtime failures.
 - [2026-11-24-long-context-serving](2026-11-24-long-context-serving.md) — actual slot and prompt occupancy at 100K, client and launcher checks.
 - [2026-11-23-inkling-expert-placement](2026-11-23-inkling-expert-placement.md) — looped MoE runtime and expert placement Trials.
