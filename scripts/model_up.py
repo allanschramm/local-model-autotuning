@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -46,6 +46,46 @@ LOGFILE = STATE_DIR / "model-up.log"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 18080
 
+# Alias-level extras are deliberately limited: engine/sampler flags stay in the
+# Fingerprint (ADR 0014). Only modality and reasoning switches may be added.
+_ALLOWED_EXTRA_FLAGS = frozenset(
+    {
+        "--mmproj",
+        "--mmproj-offload",
+        "--no-mmproj-offload",
+        "--image-min-tokens",
+        "--reasoning",
+        "--reasoning-format",
+        "--reasoning-effort",
+        "--reasoning-preserve",
+        "--no-reasoning-preserve",
+    }
+)
+
+
+def extra_server_args(cfg: AliasConfig) -> list[str]:
+    """Resolve whitelisted alias extras into CLI tokens; fail closed otherwise."""
+    out: list[str] = []
+    for item in cfg.extra_flags:
+        parts = item.split()
+        if not parts:
+            continue
+        flag = parts[0]
+        if flag not in _ALLOWED_EXTRA_FLAGS:
+            raise ValueError(
+                f"{cfg.path}: extra_flags allow only modality/reasoning flags, got {flag!r}"
+            )
+        out.append(flag)
+        for token in parts[1:]:
+            if token.startswith("models/") or token.startswith("models\\"):
+                resolved = REPO_ROOT / token
+                if not resolved.is_file():
+                    raise FileNotFoundError(f"{cfg.path}: missing file {resolved}")
+                out.append(str(resolved))
+            else:
+                out.append(token)
+    return out
+
 
 @dataclass(frozen=True)
 class AliasConfig:
@@ -60,6 +100,10 @@ class AliasConfig:
     # Needed for arch forks (e.g. llama.cpp-nanbeige42) that upstream cannot load.
     llama_cpp_root: str | None = None
     tensor_overrides: str | None = None
+    # Modality/reasoning switches that a Fingerprint cannot express, plus the
+    # LLAMA_ARG_* environment for the measured expert cache. Never engine flags.
+    extra_flags: tuple[str, ...] = ()
+    env: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -128,7 +172,11 @@ def discover_aliases() -> list[AliasConfig]:
 def load_alias_config(path: Path) -> AliasConfig:
     data: dict[str, object] = {}
     flags: list[str] = []
+    extra_flags: list[str] = []
+    env: dict[str, str] = {}
     in_flags = False
+    in_extra_flags = False
+    in_env = False
     tensor_overrides: str | None = None
 
     for raw_line in path.read_text(encoding="utf-8").splitlines():
@@ -137,13 +185,25 @@ def load_alias_config(path: Path) -> AliasConfig:
         if not stripped or stripped.startswith("#"):
             continue
 
-        if in_flags:
+        if in_flags or in_extra_flags:
             if line.lstrip().startswith("- "):
-                flag = _strip_inline_comment(line.lstrip()[2:]).strip()
-                if flag:
-                    flags.append(flag)
+                item = _strip_inline_comment(line.lstrip()[2:]).strip()
+                if item:
+                    (flags if in_flags else extra_flags).append(item)
                 continue
-            in_flags = False
+            in_flags = in_extra_flags = False
+
+        if in_env:
+            if line[:1].isspace():
+                if ":" in stripped:
+                    env_key, env_raw = stripped.split(":", 1)
+                    env_key = env_key.strip()
+                    if not env_key.startswith("LLAMA_ARG_"):
+                        raise ValueError(f"{path}: env keys must start with LLAMA_ARG_")
+                    env_value = _parse_scalar(env_raw)
+                    env[env_key] = "" if env_value is None else str(env_value)
+                continue
+            in_env = False
 
         if line[:1].isspace():
             continue
@@ -156,6 +216,12 @@ def load_alias_config(path: Path) -> AliasConfig:
 
         if key == "flags":
             in_flags = True
+            continue
+        if key == "extra_flags":
+            in_extra_flags = True
+            continue
+        if key == "env":
+            in_env = True
             continue
         if key == "tensor_overrides":
             if value is not None and (not isinstance(value, str) or not value.strip()):
@@ -182,6 +248,8 @@ def load_alias_config(path: Path) -> AliasConfig:
         path=path,
         llama_cpp_root=str(llama_root) if llama_root else None,
         tensor_overrides=tensor_overrides,
+        extra_flags=tuple(extra_flags),
+        env=env,
     )
 
 
@@ -404,6 +472,7 @@ def build_command(cfg: AliasConfig) -> tuple[list[str], Path]:
     ):
         if sampler.get(key) is not None:
             cmd += [flag, str(sampler[key])]
+    cmd += extra_server_args(cfg)
     assert_flags_supported(cmd, binary)
     return cmd, model_path
 
@@ -616,6 +685,12 @@ def cmd_start(alias_name: str | None, allow_multi: bool = False) -> int:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["GGML_CUDA_NO_PINNED"] = "1"
+    for key, value in cfg.env.items():
+        # Empty means "unset": llama.cpp rejects an empty LLAMA_ARG_* value.
+        if value == "":
+            env.pop(key, None)
+        else:
+            env[key] = value
     with open(LOGFILE, "w", encoding="utf-8") as log:
         proc = subprocess.Popen(
             cmd,
