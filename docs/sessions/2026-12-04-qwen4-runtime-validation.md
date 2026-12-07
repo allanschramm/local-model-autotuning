@@ -117,7 +117,7 @@ Every Trial: PPL 4.9383, `quality_admitted=True`, configured/observed ctx
   [speculative decoding docs](https://github.com/ggml-org/llama.cpp/blob/master/docs/speculative.md),
   [PR #30966](https://github.com/ggml-org/llama.cpp/pull/30966) (merged 2026-11-07),
   accessed 2026-12-04.
-- Local protocol: [`TUNING.md`](../autoresearch/TUNING.md),
+- Local protocol: [`TUNING.md`](../../autoresearch/TUNING.md),
   [`llamacpp-flags-audit.md`](../llamacpp-flags-audit.md),
   [`moe-expert-offload-ram-hygiene.md`](../discovery/moe-expert-offload-ram-hygiene.md).
 - Related card: [`qwen4-35b-a3b.md`](../models/qwen4-35b-a3b.md).

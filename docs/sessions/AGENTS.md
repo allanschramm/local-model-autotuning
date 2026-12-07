@@ -18,6 +18,10 @@ Repository developers; parent docs/AGENTS.md.
 - Preserve measurement versus estimate and configured context versus occupancy. File/source links resolve.
 
 ## Child DOX Index
+- [2026-12-07-qwen4-mtp-patch-validation](2026-12-07-qwen4-mtp-patch-validation.md) — Dec 07 MTP head patch and the 76.58 tok/s comparison.
+- [2026-12-07-qwen4-gsq-rco-e3-rerun](2026-12-07-qwen4-gsq-rco-e3-rerun.md) — E3 rerun: cpu-share 0.5 under a different host load.
+- [2026-12-07-qwen4-gsq-rco-tps-ladder](2026-12-07-qwen4-gsq-rco-tps-ladder.md) — GSQ-RCO IQ3_XXS TPS ladder at 100K versus UD-Q4_K_XL.
+- [2026-12-06-qwen4-gsq-rco-validation](2026-12-06-qwen4-gsq-rco-validation.md) — GSQ-RCO IQ3_XXS validation at 100K against the UD-Q4_K_XL baseline.
 - [2026-12-04-qwen4-runtime-validation](2026-12-04-qwen4-runtime-validation.md) — Qwen4 Q4_K_XL validation at 100K and the sequential TPS ladder.
 - [2026-11-25-inkling-runtime-comparison](2026-11-25-inkling-runtime-comparison.md) — Strata decoding smoke and experimental CUDA runtime failures.
 - [2026-11-24-long-context-serving](2026-11-24-long-context-serving.md) — actual slot and prompt occupancy at 100K, client and launcher checks.
