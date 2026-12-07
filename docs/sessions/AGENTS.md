@@ -18,6 +18,9 @@ Repository developers; parent docs/AGENTS.md.
 - Preserve measurement versus estimate and configured context versus occupancy. File/source links resolve.
 
 ## Child DOX Index
+- [2026-12-07-qwen4-model-up-vision-aliases](2026-12-07-qwen4-model-up-vision-aliases.md) — launcher fix for all variants and the no-reasoning TPS/VRAM probe.
+- [2026-12-07-qwen4-vision-tps-vram](2026-12-07-qwen4-vision-tps-vram.md) — vision TPS/VRAM measurement against the text-only recipe.
+- [2026-12-07-qwen4-vision-smoke](2026-12-07-qwen4-vision-smoke.md) — vision projector smoke test and the port-collision incident.
 - [2026-12-07-qwen4-mtp-patch-validation](2026-12-07-qwen4-mtp-patch-validation.md) — Dec 07 MTP head patch and the 76.58 tok/s comparison.
 - [2026-12-07-qwen4-gsq-rco-e3-rerun](2026-12-07-qwen4-gsq-rco-e3-rerun.md) — E3 rerun: cpu-share 0.5 under a different host load.
 - [2026-12-07-qwen4-gsq-rco-tps-ladder](2026-12-07-qwen4-gsq-rco-tps-ladder.md) — GSQ-RCO IQ3_XXS TPS ladder at 100K versus UD-Q4_K_XL.

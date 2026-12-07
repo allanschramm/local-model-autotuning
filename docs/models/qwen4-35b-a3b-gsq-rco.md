@@ -60,6 +60,36 @@ embedded MTP, **without** `cpu-share`. Values are medians of three monitored sam
 occupancy; allocation is not long-context retrieval evidence. Quality parity
 belongs to the independent benchmark repository.
 
+## Vision (2026-12-07)
+
+- Projector `mmproj-Qwen4-35B-A3B-BF16.gguf` (0.90 GB). The launcher serves
+  the measured Fingerprint flags plus whitelisted alias extras `--mmproj`,
+  `--no-mmproj-offload` (projector in host RAM, GPU expert cache untouched) and
+  `--image-min-tokens 1024` (upstream Qwen-VL warning); see
+  [launcher and no-reasoning session](../sessions/2026-12-07-qwen4-model-up-vision-aliases.md).
+  A local wrapper shortcut remains for each alias.
+- Smoke test: a 64×64 red PNG returned `Red` at 102400 configured context;
+  see [vision smoke session](../sessions/2026-12-07-qwen4-vision-smoke.md).
+- Direct TPS/VRAM probe (three 512-token `/completion` samples, not a
+  `tuning-runtime-v1` Trial): text-only 76.146, vision + reasoning 70.561,
+  vision + `--reasoning off` 75.324 median tok/s. Dedicated VRAM 6510 idle /
+  6624 MB peak for the first two, 6554 / 6668 MB for no-reasoning; Shared
+  78 / 130 / 130 MB. With `--no-mmproj-offload` the projector costs no
+  dedicated VRAM and the TPS differences are within three-sample variance. See
+  [vision TPS/VRAM session](../sessions/2026-12-07-qwen4-vision-tps-vram.md)
+  and [launcher session](../sessions/2026-12-07-qwen4-model-up-vision-aliases.md).
+- The server disables `cache_reuse` for multimodal input. A second full model
+  load on the same port caused the first request to hit a stale text server;
+  stop the running model before starting another.
+- Three local launch variants exist: text-only with reasoning on, vision with
+  reasoning on, and vision with `--reasoning off`. Smoke tests confirmed
+  `reasoning_content` is present only in the reasoning-on variants; the
+  no-reasoning variant answered the same text and image prompts in 4 and 2
+  tokens instead of 22 and 28. `--image-min-tokens 1024` (upstream Qwen-VL
+  grounding warning) expands even a tiny image to ~1024 tokens, so a single
+  image prompt eval took ~18.5 s at 100K; lower it only if grounding accuracy
+  is not needed.
+
 ## Cross-quant `cpu-share` observation (hypothesis, not measured)
 
 On UD-Q4_K_XL, `cpu-share 0.5` raised 100K TPS from 34.149 to 43.090; on this
