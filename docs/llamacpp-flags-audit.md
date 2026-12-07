@@ -21,6 +21,25 @@ Before any flag or feature:
 
 Everything else is untapped.
 
+## Release availability (probed 2026-12-06)
+
+| Build | `--moe-cache-mib` | `--moe-cache-cpu-share` | Qwen4 architecture |
+|---|---|---|---|
+| `b11577` (formerly pinned) | yes | **no** | no |
+| `b11796` | yes | **no** | no |
+| `b12631` / `b12633` | yes | yes | no |
+| `b12994` | yes | yes | yes (#33626) |
+
+Every flag in the published Qwen4 64K/256K presets (`--load-mode`, `--lazy-mode`,
+`--override-tensor`, `--n-cpu-moe`, `--cache-ram`, `--flash-attn`, `--fit`, KV,
+threads, samplers, `--mmproj`, `--no-mmproj-offload`) is present in current
+upstream and in `b12994`. `assert_flags_supported` fails closed on the older
+builds for `--moe-cache-cpu-share`; Qwen4 itself needs `b12994+`. The
+`-ot "per_layer_token_embd=CPU,token_embd.weight=CPU"` patterns match real
+Qwen4 lookup tensors, but the publisher states llama.cpp already keeps both on
+CPU at any `-ngl`; CPU overrides combined with mmap also trigger upstream's
+performance warning. Details: [GSQ-RCO card](models/qwen4-35b-a3b-gsq-rco.md).
+
 ---
 
 ## Full matrix — Duplicate (delegate) vs Value-add (keep)

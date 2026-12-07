@@ -18,7 +18,7 @@ The default requirements contain tuning/runtime and local model tools only. Deve
 Review the portable [example plan](tuning-plan.example.json) and select the intended harness's minimum context, reachable engine values, and finite Trial budget. Context candidates must be at least the greater of the plan's minimum and the existing Baseline context. Plans cannot change the model, tune sampler settings, or optimize hardware-safety budgets/measurement policy.
 
 ```powershell
-$env:AUTORESEARCH_LLAMA_CPP_ROOT = (Resolve-Path .\llama.cpp-releases\upstream\b11577).Path
+$env:AUTORESEARCH_LLAMA_CPP_ROOT = (Resolve-Path .\llama.cpp-releases\upstream\<build-mais-recente>).Path
 .\venv\Scripts\python.exe -m autoresearch.tuning --plan autoresearch/tuning-plan.example.json
 ```
 

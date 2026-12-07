@@ -16,7 +16,7 @@ Copy-Item autoresearch/core/config.py.example autoresearch/core/config.py
 
 Em Linux/macOS use `python3`, `./venv/bin/python` e `cp`. A cópia do Baseline é para clones novos: preserve um `config.py` existente.
 
-Provisione um runtime llama.cpp pré-compilado compatível e defina `AUTORESEARCH_LLAMA_CPP_ROOT`. A referência é `llama.cpp-releases/upstream/b11577`; runtime e pesos não acompanham o clone. Veja [o layout dos modelos](models/README.md).
+Provisione o runtime llama.cpp pré-compilado mais recente compatível com o modelo e defina `AUTORESEARCH_LLAMA_CPP_ROOT` apontando para ele. Runtime e pesos não acompanham o clone; registre o `engine@tag` usado em cada sessão. Veja [o layout dos modelos](models/README.md).
 
 Configure o GGUF, engine e sampler no Baseline local. Revise o [plano de exemplo](autoresearch/tuning-plan.example.json), preservando o maior valor entre o contexto do Baseline e o mínimo exigido pelo seu uso:
 
