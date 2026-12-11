@@ -18,6 +18,7 @@ Repository developers; parent docs/AGENTS.md.
 - Preserve measurement versus estimate and configured context versus occupancy. File/source links resolve.
 
 ## Child DOX Index
+- [2026-12-11-qwen4-100tps-rustingstrata](2026-12-11-qwen4-100tps-rustingstrata.md) — Qwen4 GSQ-RCO IQ3_XXS >100 tok/s ladder (`llama.cpp` b12994 vs b13171 + `RustingStrata v1.8.2`) and engine/quant audit.
 - [2026-12-07-qwen4-model-up-vision-aliases](2026-12-07-qwen4-model-up-vision-aliases.md) — launcher fix for all variants and the no-reasoning TPS/VRAM probe.
 - [2026-12-07-qwen4-vision-tps-vram](2026-12-07-qwen4-vision-tps-vram.md) — vision TPS/VRAM measurement against the text-only recipe.
 - [2026-12-07-qwen4-vision-smoke](2026-12-07-qwen4-vision-smoke.md) — vision projector smoke test and the port-collision incident.
