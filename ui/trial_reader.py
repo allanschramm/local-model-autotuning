@@ -69,6 +69,8 @@ def format_trial_for_ui(row: dict[str, Any]) -> dict[str, Any]:
         "outcome": row.get("outcome") or "",
         "ctx": row.get("ctx") or "",
         "tps": row.get("tps") or "",
+        "prefill_tps": row.get("prefill_tps"),
+        "prefill_ms": row.get("prefill_ms"),
         "ppl": row.get("ppl"),
         "reference_ppl": row.get("reference_ppl"),
         "model": row.get("model", ""),

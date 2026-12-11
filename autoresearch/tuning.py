@@ -40,7 +40,38 @@ ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = "tuning-runtime-v1"
 PPL_CONTEXT = 2048
 GENERATION_TOKENS = 512
+PREFILL_CHARS = 8192
+PREFILL_GENERATION_TOKENS = 1
 PROMPT = "Continue this sequence with many more integers: 1, 2, 3, 4, 5, 6, 7, 8,"
+
+
+def _load_prefill_prompt() -> str:
+    """Fixed ~2048-token prompt from perplexity_val.txt for batched prefill timing."""
+    text_file = ROOT / "data/perplexity_val.txt"
+    if not text_file.is_file():
+        raise FileNotFoundError(f"Missing fixed prefill text: {text_file}")
+    text = text_file.read_text(encoding="utf-8")[:PREFILL_CHARS].strip()
+    if not text:
+        raise ValueError(f"Empty fixed prefill text: {text_file}")
+    return text
+
+
+def _ensure_tuning_schema(db: sqlite3.Connection) -> None:
+    """Create tuning tables and idempotently add prefill columns to existing DBs."""
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS tuning_runs (run_id TEXT PRIMARY KEY, protocol TEXT NOT NULL, plan_json TEXT NOT NULL, status TEXT NOT NULL, reference_ppl REAL, frontier_json TEXT)"
+    )
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS tuning_trials (trial_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, config_json TEXT NOT NULL, ctx INTEGER, tps REAL, ppl REAL, outcome TEXT NOT NULL, accepted INTEGER NOT NULL, artifact TEXT NOT NULL, prefill_tps REAL, prefill_ms REAL, prefill_tokens INTEGER)"
+    )
+    existing = {row[1] for row in db.execute("PRAGMA table_info(tuning_trials)")}
+    for col, col_type in (
+        ("prefill_tps", "REAL"),
+        ("prefill_ms", "REAL"),
+        ("prefill_tokens", "INTEGER"),
+    ):
+        if col not in existing:
+            db.execute(f"ALTER TABLE tuning_trials ADD COLUMN {col} {col_type}")
 
 
 def measure_perplexity(intent: ServerIntent, *, log_path: Path) -> float:
@@ -131,11 +162,15 @@ class TuningRunner:
             "protocol": PROTOCOL,
             "outcome": "INFRA_ERROR",
             "tps": None,
+            "prefill_tps": None,
+            "prefill_ms": None,
+            "prefill_tokens": None,
             "ppl": None,
             "ctx": cfg.get("CTX_SIZE"),
             "observed_context": None,
             "diagnostic": "",
             "samples": [],
+            "prefill_sample": None,
             "config": cfg,
         }
         server = None
@@ -241,22 +276,86 @@ class TuningRunner:
                 result["tps"] = statistics.median(
                     s["timings"]["predicted_per_second"] for s in result["samples"]
                 )
+                wait_gpu_near_idle(idle_c=self.idle, enabled=self.thermal_wait)
+                prefill_sample = request(
+                    "/completion",
+                    {
+                        **generation,
+                        "prompt": _load_prefill_prompt(),
+                        "n_predict": PREFILL_GENERATION_TOKENS,
+                        "ignore_eos": True,
+                        "seed": 1234,
+                        "cache_prompt": False,
+                        "stream": False,
+                    },
+                )
+                slots = request("/slots")
+                if (
+                    not isinstance(slots, list)
+                    or len(slots) != 1
+                    or not isinstance(slots[0], dict)
+                    or type(prefill_sample.get("id_slot")) is not int
+                    or slots[0].get("id") != prefill_sample.get("id_slot")
+                    or slots[0].get("n_ctx") != intent.ctx_size
+                ):
+                    raise ValueError("Prefill slot reported a different context or slot ID")
+                prefill_sample["observed_slot"] = {
+                    "id": slots[0]["id"],
+                    "n_ctx": slots[0]["n_ctx"],
+                }
+                p_timings = prefill_sample.get("timings", {})
+                p_rate = p_timings.get("prompt_per_second")
+                p_ms = p_timings.get("prompt_ms")
+                p_tokens = p_timings.get("prompt_n")
+                if (
+                    not isinstance(p_rate, (int, float))
+                    or not math.isfinite(p_rate)
+                    or p_rate <= 0
+                    or not isinstance(p_ms, (int, float))
+                    or not math.isfinite(p_ms)
+                    or p_ms <= 0
+                    or type(p_tokens) is not int
+                    or p_tokens <= 0
+                    or prefill_sample.get("truncated") is not False
+                ):
+                    raise ValueError("Incomplete prefill, invalid timing, or context mismatch")
+                result["prefill_tps"] = float(p_rate)
+                result["prefill_ms"] = float(p_ms)
+                result["prefill_tokens"] = p_tokens
+                result["prefill_sample"] = prefill_sample
                 result["outcome"] = "OK"
         except ConfigError as exc:
-            result.update(outcome="INVALID_CONFIG", diagnostic=str(exc), tps=None)
+            result.update(
+                outcome="INVALID_CONFIG",
+                diagnostic=str(exc),
+                tps=None,
+                prefill_tps=None,
+                prefill_ms=None,
+                prefill_tokens=None,
+            )
         except (OSError, RuntimeError, ValueError, FlagDriftError) as exc:
             outcome = (
                 "WATCHDOG_KILL"
                 if "WATCHDOG_KILL" in str(exc) or "RAM_CIRCUIT_BREAKER" in str(exc)
                 else "INFRA_ERROR"
             )
-            result.update(outcome=outcome, diagnostic=str(exc), tps=None)
+            result.update(
+                outcome=outcome,
+                diagnostic=str(exc),
+                tps=None,
+                prefill_tps=None,
+                prefill_ms=None,
+                prefill_tokens=None,
+            )
         finally:
             if server is not None and (server.vram_killed or server.ram_killed):
                 result.update(
                     outcome="WATCHDOG_KILL",
                     diagnostic=server.vram_kill_reason or "RAM_CIRCUIT_BREAKER",
                     tps=None,
+                    prefill_tps=None,
+                    prefill_ms=None,
+                    prefill_tokens=None,
                 )
             result["elapsed_sec"] = time.monotonic() - started
         return result
@@ -298,12 +397,7 @@ def run_search(
     directory = Path(database).resolve().parent / "tuning-artifacts" / run_id
     directory.mkdir(parents=True)
     with sqlite3.connect(database) as db:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS tuning_runs (run_id TEXT PRIMARY KEY, protocol TEXT NOT NULL, plan_json TEXT NOT NULL, status TEXT NOT NULL, reference_ppl REAL, frontier_json TEXT)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS tuning_trials (trial_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, config_json TEXT NOT NULL, ctx INTEGER, tps REAL, ppl REAL, outcome TEXT NOT NULL, accepted INTEGER NOT NULL, artifact TEXT NOT NULL)"
-        )
+        _ensure_tuning_schema(db)
         db.execute(
             "INSERT INTO tuning_runs VALUES (?,?,?,?,?,?)",
             (run_id, PROTOCOL, json.dumps(plan), "running", None, None),
@@ -329,6 +423,9 @@ def run_search(
                 "config": cfg,
                 "ctx": cfg["CTX_SIZE"],
                 "tps": trial["tps"],
+                "prefill_tps": trial["prefill_tps"],
+                "prefill_ms": trial["prefill_ms"],
+                "prefill_tokens": trial["prefill_tokens"],
                 "ppl": trial["ppl"],
             }
 
@@ -356,7 +453,7 @@ def run_search(
             artifact = directory / f"{trial_id}.json"
             artifact.write_text(json.dumps(trial, indent=2), encoding="utf-8")
             db.execute(
-                "INSERT INTO tuning_trials VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO tuning_trials (trial_id, run_id, config_json, ctx, tps, ppl, outcome, accepted, artifact, prefill_tps, prefill_ms, prefill_tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     trial_id,
                     run_id,
@@ -367,6 +464,9 @@ def run_search(
                     trial["outcome"],
                     int(eligible),
                     str(artifact),
+                    trial["prefill_tps"],
+                    trial["prefill_ms"],
+                    trial["prefill_tokens"],
                 ),
             )
             db.execute(
