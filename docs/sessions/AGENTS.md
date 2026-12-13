@@ -18,6 +18,7 @@ Repository developers; parent docs/AGENTS.md.
 - Preserve measurement versus estimate and configured context versus occupancy. File/source links resolve.
 
 ## Child DOX Index
+- [2026-12-12-qwen4-betelgeuse-dflash2](2026-12-12-qwen4-betelgeuse-dflash2.md) — Qwen4 GSQ-RCO IQ3_XXS `Betelgeuse v0.10.0` (`Sagittarius-A` DFlash2 batched) vs `RustingStrata v1.8.2` at 102,400 ctx.
 - [2026-12-11-qwen4-prefill-tuning](2026-12-11-qwen4-prefill-tuning.md) — Qwen4 GSQ-RCO IQ3_XXS prefill & TTFT ladder (`llama.cpp` ubatch 128 vs 512 + `RustingStrata` chunk 512–2048/dynamic).
 - [2026-12-11-qwen4-100tps-rustingstrata](2026-12-11-qwen4-100tps-rustingstrata.md) — Qwen4 GSQ-RCO IQ3_XXS >100 tok/s ladder (`llama.cpp` b12994 vs b13171 + `RustingStrata v1.8.2`) and engine/quant audit.
 - [2026-12-07-qwen4-model-up-vision-aliases](2026-12-07-qwen4-model-up-vision-aliases.md) — launcher fix for all variants and the no-reasoning TPS/VRAM probe.
