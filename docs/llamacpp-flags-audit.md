@@ -21,6 +21,25 @@ Before any flag or feature:
 
 Everything else is untapped.
 
+## Release availability (probed 2026-12-06)
+
+| Build | `--moe-cache-mib` | `--moe-cache-cpu-share` | Qwen4 architecture |
+|---|---|---|---|
+| `b11577` (formerly pinned) | yes | **no** | no |
+| `b11796` | yes | **no** | no |
+| `b12631` / `b12633` | yes | yes | no |
+| `b12994` | yes | yes | yes (#33626) |
+
+Every flag in the published Qwen4 64K/256K presets (`--load-mode`, `--lazy-mode`,
+`--override-tensor`, `--n-cpu-moe`, `--cache-ram`, `--flash-attn`, `--fit`, KV,
+threads, samplers, `--mmproj`, `--no-mmproj-offload`) is present in current
+upstream and in `b12994`. `assert_flags_supported` fails closed on the older
+builds for `--moe-cache-cpu-share`; Qwen4 itself needs `b12994+`. The
+`-ot "per_layer_token_embd=CPU,token_embd.weight=CPU"` patterns match real
+Qwen4 lookup tensors, but the publisher states llama.cpp already keeps both on
+CPU at any `-ngl`; CPU overrides combined with mmap also trigger upstream's
+performance warning. Details: [GSQ-RCO card](models/qwen4-35b-a3b-gsq-rco.md).
+
 ---
 
 ## Full matrix — Duplicate (delegate) vs Value-add (keep)
@@ -48,6 +67,8 @@ Everything else is untapped.
 | `--numa distribute/isolate` | `NUMA None` wired | Already wired - use `isolate` for CPU-only `N_GPU_LAYERS 0` |
 | `--spec-type mtp/draft-mtp/draft/dflash/ngram` `--spec-draft-n-max/min --spec-draft-p-min/--p-split --spec-draft-backend-sampling` `--spec-ngram-*` `--lookup-cache-static/dynamic` `:1613,2201` | `draft-mtp` auto MTP only (`b10549`) | `ngram` lookup `+8-20%` no draft VRAM; `p-min 0.8 p-split 0.9` `+10%` acceptance; wire `spec-ngram` for non-MTP |
 | `--flash-attn on/off/auto` `:1735` | Hard `on` `validate:118` | `auto` lets llama.cpp disable on SWA mismatch - don't force `on` |
+
+| `--moe-cache-mib` / `--moe-cache-cpu-share` (upstream [#30966](https://github.com/ggml-org/llama.cpp/pull/30966), merged 2026-11-07; env `LLAMA_ARG_MOE_CACHE_MIB` / `LLAMA_ARG_MOE_CACHE_CPU_SHARE`) | Not wired; env works because model-process environments inherit `os.environ` | **Measured 2026-12-04** on Qwen4 Q4_K_XL: cache 2048 + cpu-share 0.5 + `draft-mtp` n=2 gave 43,090 vs 28,718 tok/s @100K with unchanged PPL. Keep routed experts fully on CPU (`--n-cpu-moe 41`); partial GPU experts regressed to 16–21 tok/s. Wiring the flags is optional; do not duplicate upstream. |
 
 ### Quality / Sampling / Context
 

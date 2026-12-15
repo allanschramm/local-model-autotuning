@@ -124,6 +124,7 @@ _HTML = """<!DOCTYPE html>
           <th>Outcome</th>
           <th class="num">ctx</th>
           <th class="num">TPS</th>
+          <th class="num">Prefill</th>
           <th class="num">PPL</th>
           <th class="num">PPL referência</th>
           <th>Descrição</th>
@@ -317,6 +318,7 @@ _HTML = """<!DOCTYPE html>
       // Numeric columns
       tr.appendChild(numCell(t.ctx));
       tr.appendChild(numCell(t.tps));
+      tr.appendChild(numCell(t.prefill_tps));
       tr.appendChild(numCell(t.ppl));
       tr.appendChild(numCell(t.reference_ppl));
 

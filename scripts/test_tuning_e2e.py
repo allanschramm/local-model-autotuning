@@ -115,9 +115,29 @@ def main() -> None:
 
                 def do_POST(self):
                     request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                    assert request["n_predict"] == 512
+                    assert request["n_predict"] in (512, 1)
                     assert request["cache_prompt"] is False
                     contexts.append(intent.ctx_size)
+                    if request["n_predict"] == 1:
+                        p_rate = 320.0 + (40.0 if intent.batch_size == 256 else 0.0)
+                        if intent.batch_size == 16384:
+                            p_rate = math.nan
+                        self.respond(
+                            {
+                                "generation_settings": {},
+                                "id_slot": 0,
+                                "timings": {
+                                    "prompt_per_second": p_rate,
+                                    "prompt_ms": 6400.0,
+                                    "prompt_n": 2048,
+                                    "predicted_per_second": 50.0,
+                                    "predicted_n": 1,
+                                },
+                                "tokens_evaluated": 2048,
+                                "truncated": False,
+                            }
+                        )
+                        return
                     rate = (60 if intent.ctx_size == 65536 else 45) + (
                         10 if intent.batch_size == 256 else 0
                     )
@@ -197,11 +217,16 @@ def main() -> None:
         result = run_search(baseline, plan, runner, artifact / "results.db")
         front = {(p["ctx"], p["tps"]) for p in result["frontier"]}
         assert front == {(65536, 70.0), (131072, 55.0)}, front
+        assert all(
+            p["prefill_tps"] and p["prefill_tps"] > 0 and p["prefill_tokens"] == 2048
+            for p in result["frontier"]
+        ), result["frontier"]
         assert result["reference_ppl"] == 10.0
-        for batch in (2048, 4096, 8192):
+        for batch in (2048, 4096, 8192, 16384):
             measurement = runner.run_trial({**baseline, "BATCH_SIZE": batch}, minimum_context=65536)
             assert measurement["outcome"] == "INFRA_ERROR", measurement
             assert measurement["tps"] is None
+            assert measurement["prefill_tps"] is None
         before = len(contexts)
         rejected = runner.run_trial({**baseline, "CTX_SIZE": 4096}, minimum_context=65536)
         assert rejected["outcome"] == "INVALID_CONFIG"
@@ -209,9 +234,15 @@ def main() -> None:
     assert min(contexts) >= 65536
     assert not active
     with sqlite3.connect(artifact / "results.db") as db:
-        rows = db.execute("SELECT ctx,tps,ppl,accepted FROM tuning_trials").fetchall()
-        assert any(ppl > 10.1 and not accepted for _, _, ppl, accepted in rows)
+        rows = db.execute(
+            "SELECT ctx,tps,ppl,accepted,prefill_tps,prefill_ms,prefill_tokens FROM tuning_trials"
+        ).fetchall()
+        assert any(ppl > 10.1 and not accepted for _, _, ppl, accepted, *_ in rows)
         assert all(ctx >= 65536 for ctx, *_ in rows)
+        assert all(
+            ptps is not None and ptps > 0 and pms > 0 and ptok == 2048
+            for _, _, _, _, ptps, pms, ptok in rows
+        )
     # Native model lifecycle uses a tiny Python child, not an inference binary.
     intent = ServerIntent(Path("fixture.gguf"), 2048, "q4_0", "on", ngl=0)
     with (
