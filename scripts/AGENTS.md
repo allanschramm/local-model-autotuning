@@ -31,6 +31,7 @@ Repository developers and operators.
 
 ## Child DOX Index
 - [apply_fingerprint.py](apply_fingerprint.py) — operator tool.
+- [bench_openai_sse.py](bench_openai_sse.py) — OpenAI-compatible SSE prefill ladder & concurrency benchmark (TTFT, prefill/decode tok/s, ITL p50/p95/p99, peak VRAM).
 - [bench_openvino.py](bench_openvino.py) — operator tool.
 - [build-llamacpp.py](build-llamacpp.py) — operator tool.
 - [check_hardware.py](check_hardware.py) — operator tool.
