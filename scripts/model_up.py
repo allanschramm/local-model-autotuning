@@ -47,13 +47,15 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 18080
 
 # Alias-level extras are deliberately limited: engine/sampler flags stay in the
-# Fingerprint (ADR 0014). Only modality and reasoning switches may be added.
+# Fingerprint (ADR 0014). Only modality, LoRA adapter, and reasoning switches may be added.
 _ALLOWED_EXTRA_FLAGS = frozenset(
     {
         "--mmproj",
         "--mmproj-offload",
         "--no-mmproj-offload",
         "--image-min-tokens",
+        "--lora",
+        "--lora-scaled",
         "--reasoning",
         "--reasoning-format",
         "--reasoning-effort",
