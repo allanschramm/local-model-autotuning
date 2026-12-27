@@ -56,6 +56,7 @@ Quality ordering (**external / unverified on this rig**): UD-Q4_K_XL ≈ AWQ > G
 | **LMDeploy** | TurboMind Engine / Memory Pools | Page-based KV Allocation | NVIDIA Datacenter GPUs | High-throughput server deployment | Active |
 | **llama.cpp** | Mmap / Direct CPU/GPU Offload | Static / Slot-based KV | Consumer CPUs, Apple Silicon, Consumer GPUs | Single-user local execution, Edge devices | Active (Local Standard) |
 | **Colibrì** | 3-Tier Hierarchy (VRAM $\rightarrow$ RAM $\rightarrow$ NVMe) | LRU Cache + Usage Ledger (`.coli_usage`) | Consumer PCs (~25 GB RAM) | Ultra-large MoE (GLM-5.2 744B) on low RAM | Active (Streaming MoE) |
+| **HorizonKV (`ashhart/HKV`)** | $O(1)$ Virtual KV (10–56 MiB GPU + NVMe Direct-I/O) | `DC-Box` sparse block index + persistent NVMe cold sessions | Apple Silicon MLX/Metal (primary); Linux CUDA MLA (`torch_mla`) | Extreme context (256K–1M) on unified memory / DeepSeek MLA servers | Active (Watchlist — no Windows/GGUF path) |
 | **TGI** | Paged KV / FlashAttention | Chunked Prefix Caching | Datacenter GPUs | Legacy HuggingFace serving | Maintenance Mode |
 
 ---
@@ -144,6 +145,16 @@ The `llama.cpp` ecosystem includes distinct classes of forks and distributions, 
 - **Core Mechanism**: Specialized zero-dependency single-file C runtime (`c/glm.c`) designed for 700B+ MoE models (GLM-5.2).
 - **Storage Tiering**: Holds dense core in RAM (~9.9 GB int4) while streaming 19,456 routed experts (~370 GB int4) from NVMe SSD on demand.
 - **Strengths**: Enables frontier-scale MoE execution on ~25 GB RAM consumer PCs without quality degradation.
+
+### 7. HorizonKV (`ashhart/HKV`) — NVMe Sparse KV Virtualization (verified 2026-12-26)
+- **Source & License**: [ashhart/HKV](https://github.com/ashhart/HKV) (MIT; companion Zig engine [ashhart/TensorFold](https://github.com/ashhart/TensorFold)); secondary analysis at [vramcalculator.com](https://vramcalculator.com) (accessed 2026-12-26).
+- **Core Mechanism**: Bolts onto frozen models without retraining, keeping a flat `10–56 MiB` GPU KV working set and spilling cold KV blocks directly to NVMe with OS page-cache bypass (`F_NOCACHE` on macOS, `posix_fadvise(POSIX_FADV_DONTNEED)` on Linux → `0.000 MiB` permanent host RAM retention). Indexes cold blocks with Dual-Channel Exact Min-Max + Midpoint Box Bounds (`DC-Box`), skipping ~93% of cold blocks per decode step, and persists cold sessions on NVMe for millisecond resume without re-prefill.
+- **Reported Claims & Caveats** (**external / unverified on this rig**):
+  - **Apple Silicon unified-memory primary target:** Headline `Qwen4-35B-A3B` 1M-token receipts (`25 GiB → 10 MiB` full-attention KV, `30.97 GiB` peak GPU, `60.4 tok/s`) come from **Apple Silicon MLX + Metal** (e.g., M5 Max unified memory). The `30.97 GiB` peak still holds model weights + fixed state; in 256K Qwen4 chat analysis (`vramcalculator.com`), total memory dropped `37.79 → 30.97 GiB` (~18% total savings, not `2560×` total VRAM).
+  - **Sparse-attention & RoPE tradeoffs:** External LongBench results report `57.78%` (~`98.9%` full-KV parity) with strong NIAH/multi-hop/cross-file coding recall, but pruning ~93% of cold blocks degrades dense multi-step synthesis over large symbol sets. Frozen RoPE limits remain untouched (e.g., Llama-3.1-8B still scores `0/8` recall at 1M beyond its 128K RoPE bound). Short contexts incur sparse-indexing overhead; throughput gains appear only at long context (64K–1M) where dense KV bandwidth saturates.
+  - **Backend / OS gap:** Broad dense/MoE/Qwen4 support (`horizonkv.attach`) is **MLX/macOS-only**. The PyTorch/CUDA path (`horizonkv/torch_mla.py`) is **Linux-first** (`posix_fadvise`) and scoped to **DeepSeek MLA** (`c_KV`/`k_pe`), with no `llama.cpp`/GGUF or Windows page-cache bypass path.
+- **Assessment on 8 GB-class Windows / CUDA (`sm_89`) rig**: **Not applicable today (watchlist only).** At 100K ctx on `Qwen4-35B-A3B`, `Strata v0.2.37` (`--kv q4_0 --kv-resident 16384`, `7,145 MiB` peak, `94–104 tok/s` prose to 65K) and `qwen4_fast` (`7.73 GB` peak) already fit without NVMe KV paging.
+- **TBD (2026-12-26):** Whether `ashhart/TensorFold` (`hkv tf` / `--horizon-kv`) or a future `llama.cpp`/Strata port ships Windows Direct-I/O + CUDA `sm_89` Qwen4 GGUF support inside 8 GB VRAM without WDDM spill. **Falsifiable experiment when available:** same Qwen4 GGUF, same 65K–256K prompts, HKV NVMe L4 on vs. `--kv q4_0` resident/pinned-RAM, measuring fixed-text PPL + NIAH/dense recall + TPS + peak VRAM/RAM.
 
 ---
 
