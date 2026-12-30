@@ -36,18 +36,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from autoresearch.core.llama_runner import (
-    IS_WINDOWS,
-    FlagDriftError,
-    _binary_candidates,
-    assert_flags_supported,
-    load_mode_flag,
-    preflight_host_memory,
-    preflight_vram,
-    resolve_model_path,
-    resolve_vram_limit_mb,
-)
-
+IS_WINDOWS = os.name == "nt"
 CONFIG = REPO_ROOT / "autoresearch" / "core" / "config.py"
 MODELS_DIR = REPO_ROOT / "models"
 STATE_DIR = (
@@ -72,7 +61,10 @@ DEFAULT_ALIAS = "local-model-autoresearch"
 def parse_config(path: Path) -> dict:
     """Load Baseline from config.py (ENGINE_DEFAULTS + SAMPLER_DEFAULTS)."""
     if not path.exists():
-        print(f"ERROR: {path} not found", file=sys.stderr)
+        print(
+            f"ERROR: {path} not found. Copy config.py.example to config.py in autoresearch/core.",
+            file=sys.stderr,
+        )
         sys.exit(2)
 
     from autoresearch.core.config import load_config
@@ -96,6 +88,8 @@ def _resolve_baseline_model(model: str) -> Path:
     repo_candidate = REPO_ROOT / ref
     if not ref.is_absolute() and not (MODELS_DIR / ref).exists() and repo_candidate.exists():
         return repo_candidate
+    from autoresearch.core.llama_runner import resolve_model_path
+
     return resolve_model_path(MODELS_DIR, ref)
 
 
@@ -104,6 +98,8 @@ def build_args(cfg: dict) -> tuple[list[str], str, int, str]:
 
     Returns: (args, host, port, alias)
     """
+    from autoresearch.core.llama_runner import load_mode_flag
+
     args: list[str] = []
 
     # --- required ---
@@ -182,6 +178,8 @@ def build_args(cfg: dict) -> tuple[list[str], str, int, str]:
 
 def find_llama_server() -> Path | None:
     """Locate llama-server binary through the shared cross-platform resolver."""
+    from autoresearch.core.llama_runner import _binary_candidates
+
     for candidate in _binary_candidates("llama-server"):
         try:
             if candidate.is_file() and (IS_WINDOWS or os.access(candidate, os.X_OK)):
@@ -298,6 +296,12 @@ def cmd_stop() -> int:
 
 def _preflight_or_exit(cfg: dict) -> None:
     """Reject oversized Baseline before spawning llama-server."""
+    from autoresearch.core.llama_runner import (
+        preflight_host_memory,
+        preflight_vram,
+        resolve_model_path,
+        resolve_vram_limit_mb,
+    )
     from autoresearch.core.model_arch import resolve_n_cpu_moe
 
     model = cfg.get("MODEL")
@@ -348,6 +352,12 @@ def _preflight_or_exit(cfg: dict) -> None:
 
 def cmd_serve() -> int:
     cfg = parse_config(CONFIG)
+    from autoresearch.core.llama_runner import (
+        FlagDriftError,
+        _binary_candidates,
+        assert_flags_supported,
+    )
+
     _preflight_or_exit(cfg)
     args, host, port, alias = build_args(cfg)
 
@@ -421,6 +431,8 @@ def cmd_print_cmd() -> int:
     cfg = parse_config(CONFIG)
     args, host, port, alias = build_args(cfg)
     binary = find_llama_server()
+    from autoresearch.core.llama_runner import FlagDriftError, assert_flags_supported
+
     print(f"# Binary: {binary or 'NOT FOUND — see scripts/setup-check.sh'}")
     print(f"# Endpoint: http://{host}:{port}/v1")
     print(f"# Alias (model name for OpenAI-compat clients): {alias}")
