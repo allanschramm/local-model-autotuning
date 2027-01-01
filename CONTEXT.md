@@ -12,7 +12,9 @@
 
 **Configured context**: allocated slot capacity, at least max(Baseline target, plan minimum). Prompt occupancy is separate evidence.
 
-**TPS**: median server-reported generated tokens per second for complete generations under the identified protocol.
+**TPS**: server-reported generated tokens per second for complete generations under the identified protocol; v2 is the harmonic mean of per-workload medians. Never compare TPS across protocols.
+
+**Confirmation**: mirrored re-timing of Baseline and finalists after the Search; annotates the frontier without changing it.
 
 **PPL ceiling**: at most 1% above the first successful Baseline PPL measurement. Accepted Neighbors do not move this reference.
 

@@ -37,12 +37,31 @@ from autoresearch.core.model_arch import default_models_dir
 from autoresearch.core.search import SearchStrategy
 
 ROOT = Path(__file__).resolve().parents[1]
-PROTOCOL = "tuning-runtime-v1"
+PROTOCOL = "tuning-runtime-v2"
 PPL_CONTEXT = 2048
-GENERATION_TOKENS = 512
+GENERATION_TOKENS = 256
+GREEDY_TOKENS = 128
 PREFILL_CHARS = 8192
 PREFILL_GENERATION_TOKENS = 1
-PROMPT = "Continue this sequence with many more integers: 1, 2, 3, 4, 5, 6, 7, 8,"
+# Speculative acceptance depends on how predictable the text is, so one prompt
+# cannot rank speculative settings. Changing any of these needs a new PROTOCOL.
+WORKLOADS = {
+    "code": (
+        "Write a complete Python module implementing an LRU cache with per-entry expiry, "
+        "followed by an A* pathfinder on a weighted grid. Include type hints and docstrings."
+        "\n\n```python\n"
+    ),
+    "prose": (
+        "Write a detailed technical essay explaining how mixture-of-experts language models "
+        "trade memory bandwidth for compute, and what this means for consumer hardware."
+        "\n\nEssay:\n"
+    ),
+    "json": (
+        "Produce a JSON array of 20 fictional warehouse orders. Each object has id, customer, "
+        "city, items (sku, quantity, unit_price), status and notes.\n\n```json\n"
+    ),
+}
+DEFAULT_CONFIRMATION_PASSES = 2
 
 
 def _load_prefill_prompt() -> str:
@@ -69,9 +88,37 @@ def _ensure_tuning_schema(db: sqlite3.Connection) -> None:
         ("prefill_tps", "REAL"),
         ("prefill_ms", "REAL"),
         ("prefill_tokens", "INTEGER"),
+        ("workload_tps_json", "TEXT"),
+        ("greedy_match_json", "TEXT"),
     ):
         if col not in existing:
             db.execute(f"ALTER TABLE tuning_trials ADD COLUMN {col} {col_type}")
+    if "confirmation_json" not in {row[1] for row in db.execute("PRAGMA table_info(tuning_runs)")}:
+        db.execute("ALTER TABLE tuning_runs ADD COLUMN confirmation_json TEXT")
+
+
+def compare_greedy(reference: dict[str, list[int]], tokens: dict[str, list[int]]) -> dict:
+    """Index of the first different token per workload; None means identical."""
+    return {
+        name: next(
+            (
+                i
+                for i, pair in enumerate(zip(expected, tokens[name], strict=True))
+                if len(set(pair)) > 1
+            ),
+            None,
+        )
+        for name, expected in reference.items()
+    }
+
+
+def confirmation_verdict(
+    baseline_tps: list[float], candidate_tps: list[float], *, same_context: bool
+) -> str:
+    """A same-context gain counts only when every pass beats every Baseline pass."""
+    if not same_context:
+        return "context_tradeoff"
+    return "confirmed" if min(candidate_tps) > max(baseline_tps) else "not_confirmed"
 
 
 def measure_perplexity(intent: ServerIntent, *, log_path: Path) -> float:
@@ -156,7 +203,10 @@ class TuningRunner:
         self.thermal_wait = thermal_wait
         self.idle = detect_gpu_temp_c() if thermal_wait else None
 
-    def run_trial(self, cfg: dict[str, Any], *, minimum_context: int) -> dict[str, Any]:
+    def run_trial(
+        self, cfg: dict[str, Any], *, minimum_context: int, tps_only: bool = False
+    ) -> dict[str, Any]:
+        """Measure one configuration; tps_only re-times a point already admitted by PPL."""
         started = time.monotonic()
         result = {
             "protocol": PROTOCOL,
@@ -170,6 +220,8 @@ class TuningRunner:
             "observed_context": None,
             "diagnostic": "",
             "samples": [],
+            "workload_tps": None,
+            "greedy_tokens": None,
             "prefill_sample": None,
             "config": cfg,
         }
@@ -194,13 +246,14 @@ class TuningRunner:
             self.logs_dir.mkdir(parents=True, exist_ok=True)
             tag = uuid.uuid4().hex
             wait_gpu_near_idle(idle_c=self.idle, enabled=self.thermal_wait)
-            result["ppl"] = self.perplexity(intent, log_path=self.logs_dir / f"{tag}-ppl.log")
-            if not math.isfinite(result["ppl"]) or result["ppl"] <= 0:
-                raise ValueError("Missing or invalid PPL measurement")
-            result["ppl_context"] = PPL_CONTEXT
-            result["ppl_text_sha256"] = hashlib.sha256(
-                (ROOT / "data/perplexity_val.txt").read_bytes()
-            ).hexdigest()
+            if not tps_only:
+                result["ppl"] = self.perplexity(intent, log_path=self.logs_dir / f"{tag}-ppl.log")
+                if not math.isfinite(result["ppl"]) or result["ppl"] <= 0:
+                    raise ValueError("Missing or invalid PPL measurement")
+                result["ppl_context"] = PPL_CONTEXT
+                result["ppl_text_sha256"] = hashlib.sha256(
+                    (ROOT / "data/perplexity_val.txt").read_bytes()
+                ).hexdigest()
             with self.server_factory(
                 intent,
                 log_path=self.logs_dir / f"{tag}-server.log",
@@ -233,18 +286,20 @@ class TuningRunner:
                     frequency_penalty=norm.get("frequency_penalty"),
                 ).to_payload()
                 generation.pop("max_tokens")
-                for _ in range(reps):
-                    wait_gpu_near_idle(idle_c=self.idle, enabled=self.thermal_wait)
+
+                def complete(prompt: str, n_predict: int, **overrides) -> dict[str, Any]:
+                    """One generation whose slot, context and completeness are verified."""
                     sample = request(
                         "/completion",
                         {
                             **generation,
-                            "prompt": PROMPT,
-                            "n_predict": GENERATION_TOKENS,
+                            "prompt": prompt,
+                            "n_predict": n_predict,
                             "ignore_eos": True,
                             "seed": 1234,
                             "cache_prompt": False,
                             "stream": False,
+                            **overrides,
                         },
                     )
                     slots = request("/slots")
@@ -257,52 +312,51 @@ class TuningRunner:
                         or slots[0].get("n_ctx") != intent.ctx_size
                     ):
                         raise ValueError("Generation slot reported a different context or slot ID")
-                    sample["observed_slot"] = {
-                        "id": slots[0]["id"],
-                        "n_ctx": slots[0]["n_ctx"],
-                    }
-                    rate = sample.get("timings", {}).get("predicted_per_second")
                     if (
-                        not isinstance(rate, (int, float))
-                        or not math.isfinite(rate)
-                        or rate <= 0
-                        or sample.get("timings", {}).get("predicted_n") != GENERATION_TOKENS
+                        sample.get("timings", {}).get("predicted_n") != n_predict
                         or sample.get("truncated") is not False
                     ):
-                        raise ValueError(
-                            "Incomplete generation, invalid timing, or context mismatch"
-                        )
-                    result["samples"].append(sample)
-                result["tps"] = statistics.median(
-                    s["timings"]["predicted_per_second"] for s in result["samples"]
-                )
-                wait_gpu_near_idle(idle_c=self.idle, enabled=self.thermal_wait)
-                prefill_sample = request(
-                    "/completion",
-                    {
-                        **generation,
-                        "prompt": _load_prefill_prompt(),
-                        "n_predict": PREFILL_GENERATION_TOKENS,
-                        "ignore_eos": True,
-                        "seed": 1234,
-                        "cache_prompt": False,
-                        "stream": False,
-                    },
-                )
-                slots = request("/slots")
-                if (
-                    not isinstance(slots, list)
-                    or len(slots) != 1
-                    or not isinstance(slots[0], dict)
-                    or type(prefill_sample.get("id_slot")) is not int
-                    or slots[0].get("id") != prefill_sample.get("id_slot")
-                    or slots[0].get("n_ctx") != intent.ctx_size
-                ):
-                    raise ValueError("Prefill slot reported a different context or slot ID")
-                prefill_sample["observed_slot"] = {
-                    "id": slots[0]["id"],
-                    "n_ctx": slots[0]["n_ctx"],
+                        raise ValueError("Incomplete generation or context mismatch")
+                    sample["observed_slot"] = {"id": slots[0]["id"], "n_ctx": slots[0]["n_ctx"]}
+                    return sample
+
+                for _ in range(reps):
+                    wait_gpu_near_idle(idle_c=self.idle, enabled=self.thermal_wait)
+                    for name, prompt in WORKLOADS.items():
+                        sample = complete(prompt, GENERATION_TOKENS)
+                        rate = sample["timings"].get("predicted_per_second")
+                        if (
+                            not isinstance(rate, (int, float))
+                            or not math.isfinite(rate)
+                            or rate <= 0
+                        ):
+                            raise ValueError("Invalid generation timing")
+                        sample["workload"] = name
+                        result["samples"].append(sample)
+                result["workload_tps"] = {
+                    name: statistics.median(
+                        s["timings"]["predicted_per_second"]
+                        for s in result["samples"]
+                        if s["workload"] == name
+                    )
+                    for name in WORKLOADS
                 }
+                # Equal token counts per workload: the harmonic mean is total tokens / total time.
+                result["tps"] = statistics.harmonic_mean(result["workload_tps"].values())
+                if tps_only:
+                    result["outcome"] = "OK"
+                    return result
+                greedy_tokens = {}
+                for name, prompt in WORKLOADS.items():
+                    tokens = complete(prompt, GREEDY_TOKENS, temperature=0, return_tokens=True).get(
+                        "tokens"
+                    )
+                    if not isinstance(tokens, list) or len(tokens) != GREEDY_TOKENS:
+                        raise ValueError("Greedy generation returned no complete token list")
+                    greedy_tokens[name] = tokens
+                result["greedy_tokens"] = greedy_tokens
+                wait_gpu_near_idle(idle_c=self.idle, enabled=self.thermal_wait)
+                prefill_sample = complete(_load_prefill_prompt(), PREFILL_GENERATION_TOKENS)
                 p_timings = prefill_sample.get("timings", {})
                 p_rate = p_timings.get("prompt_per_second")
                 p_ms = p_timings.get("prompt_ms")
@@ -316,7 +370,6 @@ class TuningRunner:
                     or p_ms <= 0
                     or type(p_tokens) is not int
                     or p_tokens <= 0
-                    or prefill_sample.get("truncated") is not False
                 ):
                     raise ValueError("Incomplete prefill, invalid timing, or context mismatch")
                 result["prefill_tps"] = float(p_rate)
@@ -357,8 +410,58 @@ class TuningRunner:
                     prefill_ms=None,
                     prefill_tokens=None,
                 )
+            if result["outcome"] != "OK":
+                result["workload_tps"] = None
             result["elapsed_sec"] = time.monotonic() - started
         return result
+
+
+def confirm_frontier(
+    baseline: dict[str, Any],
+    finalists: list[dict[str, Any]],
+    runner: TuningRunner,
+    *,
+    minimum_context: int,
+    passes: int,
+    directory: Path,
+) -> dict[str, Any]:
+    """Re-time Baseline and finalists in mirrored order (B F1 F2, F2 F1 B, ...).
+
+    The Search times the Baseline once, first, and every candidate later, so host
+    drift can look like a gain. Mirroring cancels linear drift. Search samples are
+    not reused: the finalists were selected for having been fast in them.
+    """
+    points = [("baseline", baseline)] + [(p["trial_id"], p["config"]) for p in finalists]
+    report: dict[str, Any] = {"passes": passes, "order": [], "tps": {}, "verdicts": {}}
+    if not finalists or not passes:
+        return report
+    failures = {}
+    for index in range(passes):
+        for name, cfg in points if index % 2 == 0 else points[::-1]:
+            if name in failures:
+                continue
+            trial = runner.run_trial(cfg, minimum_context=minimum_context, tps_only=True)
+            (directory / f"confirm-{index}-{name}.json").write_text(
+                json.dumps(trial, indent=2), encoding="utf-8"
+            )
+            report["order"].append(name)
+            if trial["outcome"] == "OK":
+                report["tps"].setdefault(name, []).append(trial["tps"])
+            else:
+                failures[name] = f"{trial['outcome']}: {trial['diagnostic']}"
+    report["failures"] = failures
+    for point in finalists:
+        name = point["trial_id"]
+        report["verdicts"][name] = (
+            "not_measured"
+            if name in failures or "baseline" in failures
+            else confirmation_verdict(
+                report["tps"]["baseline"],
+                report["tps"][name],
+                same_context=point["ctx"] == baseline["CTX_SIZE"],
+            )
+        )
+    return report
 
 
 def run_search(
@@ -388,18 +491,23 @@ def run_search(
             raise ValueError(f"Invalid engine Search Space: {name}")
         if name == "CTX_SIZE" and any(type(v) is not int or v < floor for v in values):
             raise ValueError("Search Space cannot reduce the Baseline or minimum context")
+    passes = plan.get("confirmation_passes", DEFAULT_CONFIRMATION_PASSES)
+    if type(passes) is not int or passes == 1 or passes < 0:
+        raise ValueError("confirmation_passes must be 0 (off) or an integer >= 2")
     strategy = SearchStrategy(space)
     pending = deque([dict(baseline)])
     visited = set()
     front = []
     reference = None
+    greedy_reference = None
+    baseline_trial_id = None
     run_id = uuid.uuid4().hex
     directory = Path(database).resolve().parent / "tuning-artifacts" / run_id
     directory.mkdir(parents=True)
     with sqlite3.connect(database) as db:
         _ensure_tuning_schema(db)
         db.execute(
-            "INSERT INTO tuning_runs VALUES (?,?,?,?,?,?)",
+            "INSERT INTO tuning_runs (run_id, protocol, plan_json, status, reference_ppl, frontier_json) VALUES (?,?,?,?,?,?)",
             (run_id, PROTOCOL, json.dumps(plan), "running", None, None),
         )
         db.commit()
@@ -413,6 +521,10 @@ def run_search(
             trial_id = uuid.uuid4().hex
             if reference is None and trial["outcome"] == "OK":
                 reference = trial["ppl"]
+                greedy_reference = trial["greedy_tokens"]
+                baseline_trial_id = trial_id
+            if trial["outcome"] == "OK":
+                trial["greedy_match"] = compare_greedy(greedy_reference, trial["greedy_tokens"])
             eligible = (
                 trial["outcome"] == "OK"
                 and reference is not None
@@ -423,6 +535,8 @@ def run_search(
                 "config": cfg,
                 "ctx": cfg["CTX_SIZE"],
                 "tps": trial["tps"],
+                "workload_tps": trial["workload_tps"],
+                "greedy_match": trial.get("greedy_match"),
                 "prefill_tps": trial["prefill_tps"],
                 "prefill_ms": trial["prefill_ms"],
                 "prefill_tokens": trial["prefill_tokens"],
@@ -453,7 +567,7 @@ def run_search(
             artifact = directory / f"{trial_id}.json"
             artifact.write_text(json.dumps(trial, indent=2), encoding="utf-8")
             db.execute(
-                "INSERT INTO tuning_trials (trial_id, run_id, config_json, ctx, tps, ppl, outcome, accepted, artifact, prefill_tps, prefill_ms, prefill_tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO tuning_trials (trial_id, run_id, config_json, ctx, tps, ppl, outcome, accepted, artifact, prefill_tps, prefill_ms, prefill_tokens, workload_tps_json, greedy_match_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     trial_id,
                     run_id,
@@ -467,6 +581,8 @@ def run_search(
                     trial["prefill_tps"],
                     trial["prefill_ms"],
                     trial["prefill_tokens"],
+                    json.dumps(trial["workload_tps"]),
+                    json.dumps(trial.get("greedy_match")),
                 ),
             )
             db.execute(
@@ -478,7 +594,20 @@ def run_search(
                 raise RuntimeError(
                     f"Tuning stopped: {trial['diagnostic'] or trial['outcome']}; evidence: {artifact}"
                 )
+        confirmation = confirm_frontier(
+            baseline,
+            [p for p in front if p["trial_id"] != baseline_trial_id],
+            runner,
+            minimum_context=floor,
+            passes=passes,
+            directory=directory,
+        )
         for entry in front:
+            entry["confirmation"] = (
+                "baseline"
+                if entry["trial_id"] == baseline_trial_id
+                else confirmation["verdicts"].get(entry["trial_id"], "not_run")
+            )
             selected = entry["config"]
             target = directory / f"fingerprint-{entry['trial_id']}.json"
             fingerprint.dump(
@@ -489,13 +618,14 @@ def run_search(
             )
             entry["fingerprint"] = str(target)
         db.execute(
-            "UPDATE tuning_runs SET status='complete',frontier_json=? WHERE run_id=?",
-            (json.dumps(front), run_id),
+            "UPDATE tuning_runs SET status='complete',frontier_json=?,confirmation_json=? WHERE run_id=?",
+            (json.dumps(front), json.dumps(confirmation), run_id),
         )
     return {
         "run_id": run_id,
         "reference_ppl": reference,
         "frontier": sorted(front, key=lambda p: p["ctx"]),
+        "confirmation": confirmation,
         "trials": len(visited),
         "termination": "trial_budget"
         if any(strategy.get_config_key(c) not in visited for c in pending)

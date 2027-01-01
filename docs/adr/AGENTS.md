@@ -27,4 +27,5 @@ Repository developers; parent docs/AGENTS.md.
 - [0019-tuning-only-release](0019-tuning-only-release.md)
 - [0020-tuning-only-distribution](0020-tuning-only-distribution.md)
 - [0021-independent-repositories-and-documentation](0021-independent-repositories-and-documentation.md)
+- [0022-multi-workload-tps-and-mirrored-confirmation](0022-multi-workload-tps-and-mirrored-confirmation.md)
 - [Retired quality records](../retired-quality.md) — immutable source links.
