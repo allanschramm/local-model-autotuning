@@ -18,6 +18,7 @@ Repository developers; parent docs/AGENTS.md.
 - Preserve measurement versus estimate and configured context versus occupancy. File/source links resolve.
 
 ## Child DOX Index
+- [2027-01-01-qwen4-tuning-runtime-v2](2027-01-01-qwen4-tuning-runtime-v2.md) — Qwen4 GSQ-RCO IQ3_XXS daily recipe on v2 at 102,400 ctx: MTP n=2 51.8 TPS, n=4 43.9, off 37.3.
 - [2027-01-01-tuning-runtime-v2-validation](2027-01-01-tuning-runtime-v2-validation.md) — MTP on/off A/B/B/A by workload and the first real `tuning-runtime-v2` Search with mirrored confirmation.
 - [2026-12-21-qwen4-strata0189-pi-lora-basalt-ada](2026-12-21-qwen4-strata0189-pi-lora-basalt-ada.md) — Qwen4 GSQ-RCO IQ3_XXS `Strata v0.2.37` (`0.1.89`, `STRATA_PREFILL_LAYER_MAJOR=0` workaround, `2.15×` boot & `+17–26%` prefill vs `0.1.81`), `pi-adapted` F16 GGUF LoRA A/B (`llama.cpp b12994`: `+12 MiB`, `−0.38%` PPL, `−22.7%` coding-agent tokens; `RustingStrata v1.8.5`: F32 bake `+854 MB`), and `Basalt-Ada v0.10.0-ada.2` readiness/deferral.
 - [2026-12-16-qwen4-parity-vision-ngram-closure](2026-12-16-qwen4-parity-vision-ngram-closure.md) — Qwen4 GSQ-RCO IQ3_XXS PPL/KLD parity (`RustingStrata v1.8.5` KLD `0.0266`, `Strata v0.2.32` greedy parity, `qwen4_fast` `--ple-direct-cache` −25% wall), `Strata v0.2.32` `--vision gpu` (`91.1 tok/s`, `7,276 MiB`), and `ngram-Q8_0` vs `ngram-BF16` (`+0.68%` PPL, `−17.88 GiB` SSD).
