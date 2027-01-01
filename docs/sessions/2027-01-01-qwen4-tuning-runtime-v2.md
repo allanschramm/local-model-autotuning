@@ -12,7 +12,7 @@ Re-measure the `llama.cpp` Qwen4 recipe on code, prose and JSON, after [the v2 v
 
 ## 1. MTP on/off by text
 
-A/B/B/A server loads, 256 tokens, one sample per load, after a 128-token warm-up. TPS lists both loads.
+A/B/B/A server loads, 256 tokens, one sample per load, after a 128-token warm-up. TPS lists both loads. Samples are in `results.db` as `speed_runs` `2027-01-01-mtp-probe-qwen4`.
 
 | Text | Sampler | MTP n=2 | Off | Acceptance |
 |---|---|---:|---:|---:|

@@ -44,4 +44,4 @@ The Search ranked n=4 8.8% above the Baseline. Mirrored confirmation measured bo
 
 ## Limits
 
-One small dense model, one host, two confirmation passes. Evidence was written to a separate SQLite file with its JSON artifacts in the ignored `tuning-artifacts/`; the canonical `results.db` was not modified.
+One small dense model, one host, two confirmation passes. The Search is in `results.db` as run `7833e388234a417bb333aa27fbc7d5b0`, and the section 1 samples as `speed_runs` `2027-01-01-mtp-probe-4b`. Both were imported after the session; JSON artifacts are in the ignored `tuning-artifacts/`.

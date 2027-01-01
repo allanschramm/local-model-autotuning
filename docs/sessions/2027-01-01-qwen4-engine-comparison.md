@@ -52,4 +52,4 @@ An earlier mirrored run started with about 18.8 GB free and is not used for rank
 - Speed only. Engines generated different text, and output quality and numerical parity were not checked.
 - Existing recipes were used; no engine was re-tuned here. `qwen4_fast` with a VRAM reserve was not tested.
 - Short prompts for decode, one stream, one host, base model only. Cached-prefix reuse and the Swift fine-tune were not measured.
-- Results are not in `results.db`, which stores bounded `llama.cpp` tuning only. Raw rows, logs and the client are in the ignored `tuning-artifacts/`.
+- Both runs are in `results.db`: `speed_runs` `2027-01-01-engines-2` (used here) and `2027-01-01-engines-1` (`status = 'discarded'`), with samples in `speed_samples`. Generated text, logs and the client are in the ignored `tuning-artifacts/`.
