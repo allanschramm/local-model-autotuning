@@ -121,14 +121,33 @@ def main():
                     "fixture.json",
                 ),
             )
+        db.execute(
+            "INSERT INTO tuning_runs VALUES (?,?,?,?,?,?)",
+            ("v2", "tuning-runtime-v2", "{}", "complete", 10.0, '[{"trial_id": "v2-frontier"}]'),
+        )
+        db.execute(
+            "INSERT INTO tuning_trials VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                "v2-frontier",
+                "v2",
+                json.dumps({"MODEL": "tuning-only.gguf"}),
+                65536,
+                20,
+                10.0,
+                "OK",
+                1,
+                "fixture.json",
+            ),
+        )
         before = db.execute("SELECT * FROM trials").fetchall()
     rows = read_last_50_trials()
-    assert len(rows) == 3
+    assert len(rows) == 4
     statuses = {row["trial_id"]: row["status"] for row in rows}
     assert statuses == {
         "dominated": "dominated",
         "frontier": "on_front",
         "ppl-rejected": "rejected",
+        "v2-frontier": "on_front",  # slower than v1 rows, ranked only within its own run
     }
     server = HTTPServer(("127.0.0.1", 0), DashboardHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -137,7 +156,10 @@ def main():
         base = f"http://127.0.0.1:{server.server_port}"
         with urllib.request.urlopen(base + "/api/status") as response:
             payload = json.load(response)
-        assert len(payload["trials"]) == 3
+        assert len(payload["trials"]) == 4
+        assert [row["protocol"] for row in payload["trials"]] == ["tuning-runtime-v2"] + [
+            "tuning-runtime-v1"
+        ] * 3
         assert all(row["model"] == "tuning-only.gguf" for row in payload["trials"])
         assert all(
             "ppl" in row and "agentic" not in row and "coding" not in row
@@ -145,7 +167,7 @@ def main():
         )
         with urllib.request.urlopen(base + "/") as response:
             page = response.read().decode()
-        assert "PPL" in page and '<th class="num">coding</th>' not in page
+        assert "Protocolo" in page and "PPL" in page and '<th class="num">coding</th>' not in page
     finally:
         server.shutdown()
         server.server_close()
@@ -155,7 +177,7 @@ def main():
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     summary = {
         "status": "passed",
-        "tuning_rows": 3,
+        "tuning_rows": 4,
         "historical_rows_unchanged": True,
         "retired_surfaces_absent": list(RETIRED),
     }

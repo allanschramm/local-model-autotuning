@@ -122,6 +122,7 @@ _HTML = """<!DOCTYPE html>
         <tr>
           <th class="status-cell">Status</th>
           <th>Outcome</th>
+          <th>Protocolo</th>
           <th class="num">ctx</th>
           <th class="num">TPS</th>
           <th class="num">Prefill</th>
@@ -314,6 +315,9 @@ _HTML = """<!DOCTYPE html>
       oc.textContent = t.outcome || "—";
       if (t.diagnostic) oc.title = t.diagnostic;
       tr.appendChild(oc);
+
+      // v1 and v2 TPS are not comparable; keep the protocol visible.
+      tr.appendChild(cell((t.protocol || "").replace("tuning-runtime-", "")));
 
       // Numeric columns
       tr.appendChild(numCell(t.ctx));

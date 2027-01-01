@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `tuning-runtime-v2`: TPS over code, prose and JSON prompts, mirrored confirmation of finalists and a greedy-token diagnostic. TPS is not comparable with v1; historical rows are preserved and labelled in the dashboard. See [ADR 0022](docs/adr/0022-multi-workload-tps-and-mirrored-confirmation.md).
+
 ## v0.1.0 — 2026-10-31
 
 First versioned release of the independent local auto-tuning distribution.

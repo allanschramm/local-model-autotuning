@@ -24,10 +24,13 @@ $env:AUTORESEARCH_LLAMA_CPP_ROOT = (Resolve-Path .\llama.cpp-releases\upstream\<
 
 The example starts at 65536 tokens. If your Baseline targets a larger context, edit the plan to preserve that target. The command is a finite, sequential Neighbor Search; it never starts `autoloop.py`. `--db` selects the canonical SQLite file, defaulting to repo-root `results.db`. No model download, engine rebuild, automatic model selection, or cloud call occurs.
 
-## Measurement protocol: tuning-runtime-v1
+## Measurement protocol: tuning-runtime-v2
 
 - **PPL:** fixed `data/perplexity_val.txt`, one 2048-token chunk, target model without speculative decoding. Placement/KV/load flags remain explicit and checked against the resolved perplexity binary's help. PPL is a quality guard, not a target-context throughput measurement.
-- **TPS:** a monitored llama-server reserves the full candidate `CTX_SIZE` with one slot. `/props` confirms the allocation; after each native `/completion`, `/slots` must confirm the response's `id_slot` and full context. The fixed raw prompt generates 512 tokens, with EOS ignored, cache reuse disabled, and seed 1234. TPS is the median server-reported `predicted_per_second` across Baseline `TPS_REPS`, not total-token wall time or the legacy 4k CLI smoke.
+- **TPS:** a monitored llama-server reserves the full candidate `CTX_SIZE` with one slot. `/props` confirms the allocation; after each native `/completion`, `/slots` must confirm the response's `id_slot` and full context. Each of the Baseline `TPS_REPS` runs fixed code, prose and JSON prompts, 256 tokens each, with EOS ignored, cache reuse disabled, and seed 1234. TPS is the harmonic mean of the per-workload medians of server-reported `predicted_per_second`, not total-token wall time. Per-workload values are kept in `workload_tps_json`: speculative gains vary strongly with the text.
+- **Greedy diagnostic:** 128 temperature-0 tokens per workload are compared with the Baseline's. `greedy_match_json` stores the first different index, or `null` when identical. It never admits or rejects a point.
+- **Confirmation:** after the Search, Baseline and finalists are re-timed in mirrored order (B F1 F2, F2 F1 B). Verdicts: `confirmed` (same context, every pass above every Baseline pass), `not_confirmed` (keep the Baseline unless re-measured), `context_tradeoff` (larger context, no speed claim), `not_measured` (a pass failed). Plan key `confirmation_passes` defaults to 2; `0` disables it. It covers only finalists other than the Baseline; a winning Baseline is not re-timed. This costs up to `passes × (finalists + 1)` server loads beyond `max_trials`.
+- **Protocol history:** v1 timed one 512-token integer sequence. Its TPS is not comparable with v2 ([ADR 0022](../docs/adr/0022-multi-workload-tps-and-mirrored-confirmation.md)).
 - **Prefill:** on the same live full-context server, one fixed prompt (`data/perplexity_val.txt[:8192]`, ~2048 tokens) runs with `n_predict=1`, `cache_prompt=False`, and slot verification. Records `prefill_tps` (`prompt_per_second`), `prefill_ms` (TTFT in ms), and `prefill_tokens` (`prompt_n`) in `tuning_trials` and `frontier_json` (additive columns; historical rows remain intact with `NULL`).
 - **Context evidence:** records full configured allocation and observed prompt occupancy separately. A short prompt at a large allocation does not prove long-context retrieval or quality; that belongs to quality Benchmark tasks.
 - **PPL ceiling:** the first successful Baseline measurement is the fixed reference for this Search. Every point must have finite positive measurements and PPL no more than 1% above that reference. Accepted degradation cannot compound across Neighbors.
@@ -37,7 +40,7 @@ RAM, CUDA-free, dedicated/Shared VRAM, single-load, native parent lifetime, DLL 
 
 ## Results and selection
 
-`tuning_runs` stores protocol, plan, reference PPL, status, and the checkpointed frontier. `tuning_trials` stores every attempted configuration, outcomes and evidence. `accepted` means admitted by the measurement/PPL constraints; the final frontier is in `tuning_runs.frontier_json`, not every admitted row.
+`tuning_runs` stores protocol, plan, reference PPL, status, the checkpointed frontier and `confirmation_json`. `tuning_trials` stores every attempted configuration, outcomes and evidence. `accepted` means admitted by the measurement/PPL constraints; the final frontier is in `tuning_runs.frontier_json`, not every admitted row.
 
 Each Trial writes JSON under ignored `tuning-artifacts/<run-id>/`, and each final frontier point gets a portable Fingerprint file beside that evidence. The command prints every alternative and its file path. Baseline, aliases, and the existing per-model launcher Fingerprint are not automatically replaced: select the alternative appropriate for your harness before applying it with the existing Fingerprint tooling.
 

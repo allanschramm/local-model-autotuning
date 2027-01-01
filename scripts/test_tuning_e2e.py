@@ -7,6 +7,13 @@ watchdog failures scored as success; broken native process cleanup; native CPU
 commands depending on server-only attributes while selecting memory monitoring.
 Runtime responses omit generation_settings.n_ctx; a mismatched actual slot must
 still fail even when /props reports the requested context.
+tuning-runtime-v2: predictable text hiding a slow workload in the score; a mean
+or the first repetition used in place of the per-workload median; a
+workload skipped or mislabelled; host drift reported as a confirmed gain; a real
+gain not confirmed; a larger context judged as a speed gain; confirmation
+re-running PPL or overlapping servers; a failed confirmation pass reported as a
+verdict; divergent greedy output unreported; additive columns breaking an
+existing v1 store.
 """
 
 from __future__ import annotations
@@ -66,7 +73,12 @@ class NoBenchmarks(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, NoBenchmarks())
 from autoresearch.core.llama_runner import NativeModelProcess, ServerIntent  # noqa: E402
-from autoresearch.tuning import TuningRunner, measure_perplexity, run_search  # noqa: E402
+from autoresearch.tuning import (  # noqa: E402
+    WORKLOADS,
+    TuningRunner,
+    measure_perplexity,
+    run_search,
+)
 
 
 def main() -> None:
@@ -80,6 +92,10 @@ def main() -> None:
         raise ValueError("TUNING_E2E_DIR must be a fresh evidence directory")
     active = []
     contexts = []
+    loads = []
+    ppl_calls = []
+    uneven_reps = dict.fromkeys(WORKLOADS, 0)
+    drift = {"per_load": 0.0, "fail_from_load": None}
 
     class Server:
         def __init__(self, intent, **kwargs):
@@ -92,6 +108,11 @@ def main() -> None:
             assert not active
             active.append(self)
             intent = self.intent
+            loads.append(intent.batch_size)
+            load = len(loads)
+            if drift["fail_from_load"] is not None and load >= drift["fail_from_load"]:
+                active.remove(self)
+                raise RuntimeError("fixture load failure")
 
             class Handler(BaseHTTPRequestHandler):
                 def do_GET(self):
@@ -115,7 +136,7 @@ def main() -> None:
 
                 def do_POST(self):
                     request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                    assert request["n_predict"] in (512, 1)
+                    assert request["n_predict"] in (256, 128, 1)
                     assert request["cache_prompt"] is False
                     contexts.append(intent.ctx_size)
                     if request["n_predict"] == 1:
@@ -138,16 +159,37 @@ def main() -> None:
                             }
                         )
                         return
+                    workload = next(k for k, v in WORKLOADS.items() if v == request["prompt"])
+                    if request["n_predict"] == 128:
+                        assert request["temperature"] == 0 and request["return_tokens"] is True
+                        tokens = list(range(128))
+                        if intent.batch_size == 256 and workload == "prose":
+                            tokens[5] = 999
+                        self.respond(
+                            {
+                                "id_slot": 0,
+                                "timings": {"predicted_per_second": 50.0, "predicted_n": 128},
+                                "tokens": tokens,
+                                "truncated": False,
+                            }
+                        )
+                        return
                     rate = (60 if intent.ctx_size == 65536 else 45) + (
                         10 if intent.batch_size == 256 else 0
                     )
                     if intent.batch_size == 4096:
                         rate = math.nan
+                    if drift["per_load"]:
+                        rate = 50 + drift["per_load"] * load
+                    if intent.batch_size == 128:
+                        rate = {"code": 120.0, "prose": 30.0, "json": 60.0}[workload]
+                        rate *= (0.5, 1, 5)[uneven_reps[workload]]
+                        uneven_reps[workload] += 1
                     self.respond(
                         {
                             "generation_settings": {},
                             "id_slot": 0,
-                            "timings": {"predicted_per_second": rate, "predicted_n": 512},
+                            "timings": {"predicted_per_second": rate, "predicted_n": 256},
                             "tokens_evaluated": 16,
                             "truncated": False,
                         }
@@ -175,6 +217,7 @@ def main() -> None:
 
     def perplexity(intent, **kwargs):
         assert not active, "PPL and server loaded simultaneously"
+        ppl_calls.append(intent.batch_size)
         return 10.11 if intent.batch_size == 1024 else 10.05 if intent.batch_size == 256 else 10.0
 
     baseline = {
@@ -214,14 +257,59 @@ def main() -> None:
                 pass
             else:
                 raise AssertionError("Search Space must not optimize hardware safety budgets")
+        with sqlite3.connect(artifact / "results.db") as db:  # a populated v1 store
+            db.executescript("""
+                CREATE TABLE tuning_runs (run_id TEXT PRIMARY KEY, protocol TEXT NOT NULL,
+                    plan_json TEXT NOT NULL, status TEXT NOT NULL, reference_ppl REAL,
+                    frontier_json TEXT);
+                INSERT INTO tuning_runs VALUES ('old','tuning-runtime-v1','{}','complete',9.0,'[]');
+            """)
         result = run_search(baseline, plan, runner, artifact / "results.db")
         front = {(p["ctx"], p["tps"]) for p in result["frontier"]}
-        assert front == {(65536, 70.0), (131072, 55.0)}, front
+        assert {(c, round(t, 6)) for c, t in front} == {(65536, 70.0), (131072, 55.0)}, front
         assert all(
             p["prefill_tps"] and p["prefill_tps"] > 0 and p["prefill_tokens"] == 2048
             for p in result["frontier"]
         ), result["frontier"]
         assert result["reference_ppl"] == 10.0
+        by_ctx = {p["ctx"]: p for p in result["frontier"]}
+        assert by_ctx[65536]["confirmation"] == "confirmed", by_ctx[65536]
+        assert by_ctx[131072]["confirmation"] == "context_tradeoff", by_ctx[131072]
+        order = result["confirmation"]["order"]
+        assert len(order) == 6 and order == order[::-1] and order[0] == "baseline", order
+        assert len(ppl_calls) == result["trials"], "Confirmation must not re-measure PPL"
+        assert by_ctx[65536]["greedy_match"] == {"code": None, "prose": 5, "json": None}
+
+        # Slow prose must pull the score below the arithmetic mean (70) and the median (60).
+        # Each workload repeats at 0.5x, 1x and 5x, so its mean and first sample are wrong.
+        uneven = runner.run_trial(
+            {**baseline, "BATCH_SIZE": 128, "TPS_REPS": 3}, minimum_context=65536
+        )
+        assert uneven["workload_tps"] == {"code": 120.0, "prose": 30.0, "json": 60.0}, uneven
+        assert abs(uneven["tps"] - 360 / 7) < 1e-9, uneven["tps"]
+        assert [s["workload"] for s in uneven["samples"]] == list(WORKLOADS) * 3
+
+        # Identical configurations on a host that only gets faster over time.
+        pair = {
+            "minimum_context": 65536,
+            "max_trials": 2,
+            "search_space": {"BATCH_SIZE": [256, 512]},
+        }
+        drift["per_load"] = 1.0
+        drifted = run_search(baseline, pair, runner, artifact / "drift.db")
+        assert [p["confirmation"] for p in drifted["frontier"]] == ["not_confirmed"], drifted
+        drift["fail_from_load"] = len(loads) + 4  # two Search loads, then the second confirmation
+        failed = run_search(baseline, pair, runner, artifact / "failed.db")
+        assert [p["confirmation"] for p in failed["frontier"]] == ["not_measured"], failed
+        drift.update(per_load=0.0, fail_from_load=None)
+        try:
+            run_search(
+                baseline, {**pair, "confirmation_passes": 1}, runner, artifact / "forbidden.db"
+            )
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("A single confirmation pass has no mirrored order")
         for batch in (2048, 4096, 8192, 16384):
             measurement = runner.run_trial({**baseline, "BATCH_SIZE": batch}, minimum_context=65536)
             assert measurement["outcome"] == "INFRA_ERROR", measurement
@@ -237,6 +325,21 @@ def main() -> None:
         rows = db.execute(
             "SELECT ctx,tps,ppl,accepted,prefill_tps,prefill_ms,prefill_tokens FROM tuning_trials"
         ).fetchall()
+        assert db.execute(
+            "SELECT protocol,reference_ppl FROM tuning_runs WHERE run_id='old'"
+        ).fetchone() == ("tuning-runtime-v1", 9.0)
+        assert (
+            json.loads(
+                db.execute(
+                    "SELECT confirmation_json FROM tuning_runs WHERE run_id=?", (result["run_id"],)
+                ).fetchone()[0]
+            )
+            == result["confirmation"]
+        )
+        assert all(
+            set(json.loads(w)) == set(WORKLOADS) and set(json.loads(g)) == set(WORKLOADS)
+            for w, g in db.execute("SELECT workload_tps_json,greedy_match_json FROM tuning_trials")
+        )
         assert any(ppl > 10.1 and not accepted for _, _, ppl, accepted, *_ in rows)
         assert all(ctx >= 65536 for ctx, *_ in rows)
         assert all(
@@ -309,6 +412,12 @@ def main() -> None:
             "minimum_context",
             "native_lifecycle",
             "no_benchmark_imports",
+            "workload_harmonic_mean",
+            "mirrored_confirmation",
+            "host_drift_not_confirmed",
+            "failed_confirmation_not_measured",
+            "greedy_divergence",
+            "additive_v1_store",
         ],
         "result": result,
         "measured_contexts": contexts,

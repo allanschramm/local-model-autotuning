@@ -20,9 +20,9 @@ def read_last_50_trials() -> list[dict[str, Any]]:
         if not {"tuning_trials", "tuning_runs"} <= tables:
             return []
         records = db.execute("""
-            SELECT t.*, r.frontier_json, r.reference_ppl
+            SELECT t.*, r.protocol, r.frontier_json, r.reference_ppl
             FROM tuning_trials AS t JOIN tuning_runs AS r USING (run_id)
-            WHERE r.protocol = 'tuning-runtime-v1'
+            WHERE r.protocol IN ('tuning-runtime-v1', 'tuning-runtime-v2')
             ORDER BY t.rowid DESC LIMIT 50
         """).fetchall()
     rows = []
@@ -67,6 +67,7 @@ def format_trial_for_ui(row: dict[str, Any]) -> dict[str, Any]:
         "status": row.get("status") or "",
         "status_pt": status_pt(row.get("status") or ""),
         "outcome": row.get("outcome") or "",
+        "protocol": row.get("protocol") or "",
         "ctx": row.get("ctx") or "",
         "tps": row.get("tps") or "",
         "prefill_tps": row.get("prefill_tps"),
