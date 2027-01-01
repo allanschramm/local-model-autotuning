@@ -48,6 +48,7 @@ An earlier mirrored run started with about 18.8 GB free and is not used for rank
 
 ## Limits
 
+- The operator later reported that a desktop automation opened a code editor and a screen recorder during testing. The time is unknown, so no sample can be attributed to it. It may have caused some slow visits, including those of `qwen4_fast`, whose instability should not be treated as an engine property without a repeat.
 - Speed only. Engines generated different text, and output quality and numerical parity were not checked.
 - Existing recipes were used; no engine was re-tuned here. `qwen4_fast` with a VRAM reserve was not tested.
 - Short prompts for decode, one stream, one host, base model only. Cached-prefix reuse and the Swift fine-tune were not measured.
