@@ -42,6 +42,8 @@ protocol.
 
 ## Measured runtime points
 
+**Engine comparison (2027-01-01, same client, sampled code/prose/JSON):** Strata **101.7 TPS**, RustingStrata 61.8, `qwen4_fast` 57.6 (unstable), Betelgeuse 55.1, `llama.cpp` 54.6. Strata needs about 18.3 GiB of RAM available at start. [Evidence and limits](../sessions/2027-01-01-qwen4-engine-comparison.md).
+
 **Latest `llama.cpp` point (`tuning-runtime-v2`, 2027-01-01, `upstream@b13735`, MoE cache 3072 MiB, ubatch 512):** MTP n=2 **51.8 TPS** (code 55.2, prose 44.7, JSON 57.3), n=4 43.9, off 37.3, context 102400. [Evidence and limits](../sessions/2027-01-01-qwen4-tuning-runtime-v2.md). The v1 points below time one highly predictable prompt and are not comparable.
 
 Protocol: `tuning-runtime-v1`, context 102400 configured and observed, KV
