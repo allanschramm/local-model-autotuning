@@ -2,7 +2,7 @@
 
 ## Goal
 
-Re-measure the daily Qwen4 recipe on code, prose and JSON, after [the v2 validation](2027-01-01-tuning-runtime-v2-validation.md) showed that the v1 prompt overstates MTP.
+Re-measure the `llama.cpp` Qwen4 recipe on code, prose and JSON, after [the v2 validation](2027-01-01-tuning-runtime-v2-validation.md) showed that the v1 prompt overstates MTP.
 
 ## Setup
 
@@ -44,9 +44,11 @@ The frontier kept only the Baseline, so no confirmation ran.
 ## Findings
 
 - Keep MTP n=2. It had the highest median on every workload; nothing measured here supports n=4 or disabling MTP.
-- Plan around about 52 TPS for mixed text, not the 86.19 TPS recorded by v1. The engine build, generation length and host load also changed, so the whole difference cannot be attributed to the prompt.
+- Expect about 52 TPS for mixed text from this `llama.cpp` recipe, not the 86.19 TPS recorded by v1. The engine build, generation length and host load also changed, so the whole difference cannot be attributed to the prompt.
 - Early MTP generations can be much slower. Warming of the expert cache and memory-mapped pages is a plausible cause, not a tested one.
 
 ## Limits
+
+`llama.cpp` only: the bounded harness does not drive Strata, RustingStrata or `qwen4_fast`, which earlier sessions measured as faster on this model. These results do not rank engines or describe serving on them.
 
 The Baseline ran first and was not re-timed, so its margin over the other points is not drift-checked: v2 confirmation covers finalists that displace the Baseline, not a Baseline that wins. Section 1 and the Search disagree on the size of the MTP gain.

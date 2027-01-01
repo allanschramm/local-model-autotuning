@@ -42,7 +42,7 @@ protocol.
 
 ## Measured runtime points
 
-**Current (`tuning-runtime-v2`, 2027-01-01, `upstream@b13735`, MoE cache 3072 MiB, ubatch 512):** MTP n=2 **51.8 TPS** (code 55.2, prose 44.7, JSON 57.3), n=4 43.9, off 37.3, context 102400. [Evidence and limits](../sessions/2027-01-01-qwen4-tuning-runtime-v2.md). The v1 points below time one highly predictable prompt and are not comparable.
+**Latest `llama.cpp` point (`tuning-runtime-v2`, 2027-01-01, `upstream@b13735`, MoE cache 3072 MiB, ubatch 512):** MTP n=2 **51.8 TPS** (code 55.2, prose 44.7, JSON 57.3), n=4 43.9, off 37.3, context 102400. [Evidence and limits](../sessions/2027-01-01-qwen4-tuning-runtime-v2.md). The v1 points below time one highly predictable prompt and are not comparable.
 
 Protocol: `tuning-runtime-v1`, context 102400 configured and observed, KV
 `q4_0`, `-ngl 99`, flash attention on, batch 512 / ubatch 128, threads 8 / 8,
