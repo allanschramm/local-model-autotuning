@@ -11,7 +11,7 @@ Repository developers. Port and panels owned here — not by `autoresearch/` run
 - Start: `.\venv\Scripts\python.exe -m ui` (or `./venv/bin/python -m ui`).
 - Poll `/api/status` (~2.5s). Payload includes `baseline`, `trials` (last 50), `run_state`, `log_tail`.
 - Baseline from `autoresearch/core/config.py` via import+reload — never `.autoresearch_state.json`.
-- trial_reader.py reads only tuning-runtime-v1 attempts and per-run frontier/reference PPL using read-only SQLite. Historical quality tables are untouched and not displayed.
+- trial_reader.py reads only tuning-runtime-v1/v2 attempts, labelled by protocol because their TPS are not comparable, and per-run frontier/reference PPL using read-only SQLite. Historical quality tables are untouched and not displayed.
 - Logs come from the newest tuning-artifacts/*-server.log; recent growth means Em execução. Missing logs mean Idle.
 - **No external runtime deps; vanilla JS only** (`ui/requirements.txt`). Static assets allowed under `ui/static/` (CSS + bundled OFL fonts) and served by the stdlib `http.server` (ADR 0011). No CSS/JS frameworks, CDN, or build step.
 - **AILOCAL design language** (ADR 0011): dark neutral base, accent-only blue `#339dff`, Inter + JetBrains Mono, static precision-grid, restrained motion. Blue is a highlight, never a dominant surface.
