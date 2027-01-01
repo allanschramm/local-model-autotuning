@@ -43,7 +43,7 @@ The frontier kept only the Baseline, so no confirmation ran.
 
 ## Findings
 
-- Keep MTP n=2. It had the highest median on every workload; nothing measured here supports n=4 or disabling MTP.
+- Keep MTP n=2 for sampled use: in the Search it had the highest median on every workload. This does not extend to greedy decoding. Both greedy prose samples were slower with MTP (22.2 / 19.6 against 44.3 / 42.0 TPS), so MTP off is worth testing there; two samples do not establish a winner.
 - Expect about 52 TPS for mixed text from this `llama.cpp` recipe, not the 86.19 TPS recorded by v1. The engine build, generation length and host load also changed, so the whole difference cannot be attributed to the prompt.
 - Early MTP generations can be much slower. Warming of the expert cache and memory-mapped pages is a plausible cause, not a tested one.
 

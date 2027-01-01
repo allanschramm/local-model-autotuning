@@ -7,7 +7,8 @@ watchdog failures scored as success; broken native process cleanup; native CPU
 commands depending on server-only attributes while selecting memory monitoring.
 Runtime responses omit generation_settings.n_ctx; a mismatched actual slot must
 still fail even when /props reports the requested context.
-tuning-runtime-v2: predictable text hiding a slow workload in the score; a
+tuning-runtime-v2: predictable text hiding a slow workload in the score; a mean
+or the first repetition used in place of the per-workload median; a
 workload skipped or mislabelled; host drift reported as a confirmed gain; a real
 gain not confirmed; a larger context judged as a speed gain; confirmation
 re-running PPL or overlapping servers; a failed confirmation pass reported as a
@@ -93,6 +94,7 @@ def main() -> None:
     contexts = []
     loads = []
     ppl_calls = []
+    uneven_reps = dict.fromkeys(WORKLOADS, 0)
     drift = {"per_load": 0.0, "fail_from_load": None}
 
     class Server:
@@ -181,6 +183,8 @@ def main() -> None:
                         rate = 50 + drift["per_load"] * load
                     if intent.batch_size == 128:
                         rate = {"code": 120.0, "prose": 30.0, "json": 60.0}[workload]
+                        rate *= (0.5, 1, 5)[uneven_reps[workload]]
+                        uneven_reps[workload] += 1
                     self.respond(
                         {
                             "generation_settings": {},
@@ -277,10 +281,13 @@ def main() -> None:
         assert by_ctx[65536]["greedy_match"] == {"code": None, "prose": 5, "json": None}
 
         # Slow prose must pull the score below the arithmetic mean (70) and the median (60).
-        uneven = runner.run_trial({**baseline, "BATCH_SIZE": 128}, minimum_context=65536)
+        # Each workload repeats at 0.5x, 1x and 5x, so its mean and first sample are wrong.
+        uneven = runner.run_trial(
+            {**baseline, "BATCH_SIZE": 128, "TPS_REPS": 3}, minimum_context=65536
+        )
         assert uneven["workload_tps"] == {"code": 120.0, "prose": 30.0, "json": 60.0}, uneven
         assert abs(uneven["tps"] - 360 / 7) < 1e-9, uneven["tps"]
-        assert {s["workload"] for s in uneven["samples"]} == set(WORKLOADS)
+        assert [s["workload"] for s in uneven["samples"]] == list(WORKLOADS) * 3
 
         # Identical configurations on a host that only gets faster over time.
         pair = {
